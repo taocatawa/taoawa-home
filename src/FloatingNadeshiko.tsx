@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal, flushSync } from "react-dom"
 import { BotAvatar, type BotAvatarElement } from "@bot-avatar/react"
 import { askPageSearch, getVisiblePageContext } from "@/lib/avatar-page-search"
+import CanonicalRadialMenu from "@/CanonicalRadialMenu"
+import { useCanonicalRadialMenu } from "@/useCanonicalRadialMenu"
 import { AvatarScrollGate, AVATAR_SCROLL_RESUME_DELAY_MS } from "@/lib/avatar-scroll-gate"
 import "./floating-nadeshiko.css"
 
@@ -14,11 +16,14 @@ const controls = 'button,a[href],input,select,textarea,[role="button"],[role="sl
 
 export default function FloatingNadeshiko() {
   const host = useRef<HTMLDivElement>(null)
+  const hit = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const avatar = useRef<BotAvatarElement>(null)
   const pointer = useRef({ x: 0, y: 0 })
   const pointerId = useRef<number | null>(null)
   const pressTimer = useRef<number | undefined>(undefined)
+  const pressOrigin = useRef<{ x: number; y: number } | null>(null)
+  const consumedPress = useRef(false)
   const abort = useRef<AbortController | undefined>(undefined)
   const recommendationGeneration = useRef(0)
   const [corner, setCorner] = useState<Corner>("br")
@@ -27,6 +32,7 @@ export default function FloatingNadeshiko() {
   const [overControl, setOverControl] = useState(false)
   const [reduced, setReduced] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [menuCenter, setMenuCenter] = useState<{ x: number; y: number } | null>(null)
   const [menuBelow, setMenuBelow] = useState(false)
   const [menuIndex, setMenuIndex] = useState(0)
   const [recommendations, setRecommendations] = useState<Action[]>([])
@@ -53,7 +59,7 @@ export default function FloatingNadeshiko() {
     const vv = window.visualViewport
     const v = { left: vv?.offsetLeft ?? 0, top: vv?.offsetTop ?? 0, width: vv && vv.width > 0 ? vv.width : document.documentElement.clientWidth || window.innerWidth, height: vv && vv.height > 0 ? vv.height : document.documentElement.clientHeight || window.innerHeight }
     setViewport(v)
-    const w = v.width <= 520 ? 86 : 118, h = v.width <= 520 ? 104 : 142, pad = 14
+    const w = v.width <= 520 ? 86 : 118, h = v.width <= 520 ? 124 : 162, pad = 14
     const rightEdge = Math.min(v.left + v.width, window.innerWidth)
     const left = Math.max(pad, rightEdge - w - pad)
     const viewportMaxTop = Math.max(pad, Math.min(v.top + v.height - h - pad, window.innerHeight - h - pad))
@@ -87,14 +93,12 @@ export default function FloatingNadeshiko() {
     for (const b of controlRects) { addTop(b.top - h - pad); addTop(b.bottom + pad) }
     for (const r of textRects) { addTop(r.top - h - pad); addTop(r.bottom + pad) }
     const area = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
-    const p = pointer.current
     const rank = [...tops].map(top => {
       const r = { left, top, right: left + w, bottom: top + h }
       const textArea = textRects.reduce((sum, rect) => sum + area(r, rect), 0)
       const controlArea = controlRects.reduce((sum, rect) => sum + area(r, rect), 0)
-      const pointerPenalty = p.x > r.left - 40 && p.x < r.right + 40 && p.y > r.top - 40 && p.y < r.bottom + 40 ? 1 : 0
-      return { top, textArea, controlArea, pointerPenalty }
-    }).sort((a, b) => a.controlArea - b.controlArea || a.textArea - b.textArea || a.pointerPenalty - b.pointerPenalty || Math.abs(a.top - currentTop) - Math.abs(b.top - currentTop) || b.top - a.top)
+      return { top, textArea, controlArea }
+    }).sort((a, b) => a.controlArea - b.controlArea || a.textArea - b.textArea || Math.abs(a.top - currentTop) - Math.abs(b.top - currentTop) || b.top - a.top)
     const best = rank[0], top = best?.top ?? maxTop
     setCorner(top < v.top + v.height / 2 ? "tr" : "br"); commitPosition({ left, top }); setCovered((best?.textArea ?? 0) > 1)
     setOverControl((best?.controlArea ?? 0) > 1)
@@ -137,9 +141,10 @@ export default function FloatingNadeshiko() {
     return picks.slice(0, 5)
   }, [reduced])
 
-  const openMenu = useCallback(() => { const items = buildActions(); if (!items.length) return; freezeVisualPosition(); positionLocked.current = true; recommendationGeneration.current++; setRecommendations(items); setMenuIndex(0); setMenuOpen(true) }, [buildActions, freezeVisualPosition])
+  const openMenu = useCallback((point?: { x: number; y: number }) => { const items = buildActions(); if (!items.length) return; freezeVisualPosition(); positionLocked.current = true; recommendationGeneration.current++; const rect = host.current?.getBoundingClientRect(); setMenuCenter(point ?? (rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 })); setRecommendations(items); setMenuIndex(0); setMenuOpen(true) }, [buildActions, freezeVisualPosition])
   const closeMenu = useCallback(() => { positionLocked.current = false; setMenuOpen(false); releaseVisualPosition() }, [releaseVisualPosition])
   const run = useCallback((index: number) => { const item = recommendations[index]; closeMenu(); item?.run() }, [closeMenu, recommendations])
+  const triggerHandlers = useCanonicalRadialMenu({ isOpen: menuOpen, openAt: openMenu, close: closeMenu, run, activeIndex: menuIndex, itemCount: recommendations.length, onActiveIndexChange: setMenuIndex, triggerRef: hit, onPrimaryClick: () => { if (!reduced) avatar.current?.play(actions[Math.floor(Math.random() * actions.length)]) }, freeze: freezeVisualPosition, unfreeze: releaseVisualPosition, scope: "[data-floating-nadeshiko] .avatar-hit, .avatar-radial-menu" })
 
   useLayoutEffect(() => {
     if (!menuOpen || !host.current || !menu.current) return
@@ -250,42 +255,33 @@ export default function FloatingNadeshiko() {
     return () => { window.removeEventListener("cue-avatar-regression:manual-scan", manualScan); window.removeEventListener("cue-avatar-regression:commit-probe", commitProbe) }
   }, [commitPosition, scan])
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && menuOpen) { e.preventDefault(); closeMenu(); return }
-      if (!menuOpen && (e.key === "Enter" || e.key === " ") && document.activeElement === host.current?.querySelector(".avatar-hit")) { e.preventDefault(); openMenu(); return }
-      if (!menuOpen) return
-      if (["ArrowRight", "ArrowDown"].includes(e.key)) { e.preventDefault(); setMenuIndex(i => (i + 1) % recommendations.length) }
-      if (["ArrowLeft", "ArrowUp"].includes(e.key)) { e.preventDefault(); setMenuIndex(i => (i + recommendations.length - 1) % recommendations.length) }
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(menuIndex) }
-    }
-    document.addEventListener("keydown", key)
-    return () => document.removeEventListener("keydown", key)
-  }, [closeMenu, menuIndex, menuOpen, openMenu, recommendations.length, run])
-
   useEffect(() => { if (!dialogOpen) { abort.current?.abort(); return }; const sync = () => { const vv = window.visualViewport; document.documentElement.style.setProperty("--avatar-search-vv-top", `${vv?.offsetTop ?? 0}px`); document.documentElement.style.setProperty("--avatar-search-vv-height", `${vv?.height && vv.height > 0 ? vv.height : document.documentElement.clientHeight || window.innerHeight}px`) }; sync(); window.visualViewport?.addEventListener("resize", sync); window.visualViewport?.addEventListener("scroll", sync); window.addEventListener("resize", sync); return () => { window.visualViewport?.removeEventListener("resize", sync); window.visualViewport?.removeEventListener("scroll", sync); window.removeEventListener("resize", sync) } }, [dialogOpen])
 
   const pointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return
+    if (!e.isPrimary || menuOpen || (e.pointerType === "mouse" && e.button !== 0)) return
     freezeVisualPosition()
     positionLocked.current = true
     pointerId.current = e.pointerId
+    pressOrigin.current = { x: e.clientX, y: e.clientY }
+    consumedPress.current = false
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* unavailable */ }
     window.clearTimeout(pressTimer.current)
-    pressTimer.current = window.setTimeout(() => openMenu(), 480)
+    pressTimer.current = window.setTimeout(() => { consumedPress.current = true; openMenu(pressOrigin.current ?? undefined) }, 480)
   }
   const pointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (pointerId.current !== e.pointerId) return
     window.clearTimeout(pressTimer.current)
     if (menuOpen) {
       const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-recommendation-index]")
-      if (target) run(Number(target.dataset.recommendationIndex)); else closeMenu()
+      if (target) run(Number(target.dataset.recommendationIndex))
     }
     pointerId.current = null
+    pressOrigin.current = null
+    if (consumedPress.current) window.setTimeout(() => { consumedPress.current = false }, 0)
     if (!menuOpen) { positionLocked.current = false; releaseVisualPosition() }
   }
   const cancelPress = () => { window.clearTimeout(pressTimer.current); pointerId.current = null; positionLocked.current = false; closeMenu() }
-  const clickAvatar = () => { if (reduced) return; avatar.current?.play(actions[Math.floor(Math.random() * actions.length)]) }
+  const clickAvatar = (e: React.MouseEvent) => { if (consumedPress.current) { e.preventDefault(); e.stopPropagation(); consumedPress.current = false; return }; if (menuOpen) { closeMenu(); return }; if (reduced) return; avatar.current?.play(actions[Math.floor(Math.random() * actions.length)]) }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); const q = question.trim().slice(0, 400); if (!q || busy) return
@@ -295,14 +291,15 @@ export default function FloatingNadeshiko() {
     finally { if (!controller.signal.aborted) setBusy(false); abort.current = undefined }
   }
 
-  const width = viewport.width <= 520 ? 86 : 118, height = viewport.width <= 520 ? 104 : 142
+  const width = viewport.width <= 520 ? 86 : 118, height = viewport.width <= 520 ? 124 : 162
   const pos = { left: 0, top: 0, transform: `translate3d(${position.left}px, ${position.top}px, 0)` }
   if (!mounted) return null
   return createPortal(<div ref={host} data-floating-avatar data-floating-nadeshiko className={`floating-nadeshiko${covered ? " covered" : ""}${overControl ? " over-control" : ""}${menuOpen ? " menu-open" : ""}${menuBelow ? " menu-below" : ""}${corner.endsWith("l") ? " menu-left" : ""}`} style={{ ...pos, width, height }} aria-label="Nadeshiko floating avatar">
-    {menuOpen && <div ref={menu} className="recommendations" role="group" aria-label="推荐快捷操作">{recommendations.map((item, index) => <button key={item.id} type="button" className={`recommendation${menuIndex === index ? " active" : ""}${item.id === "ai-search" ? " ai-search-entry" : ""}`} data-recommendation-index={index} aria-pressed={menuIndex === index} onPointerEnter={() => setMenuIndex(index)} onClick={e => { e.stopPropagation(); run(index) }}><svg className="recommendation-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{item.id === "section" ? <><path d="M4 5h16M4 12h12M4 19h8"/><path d="m17 16 3 3 3-3"/></> : item.id === "search" ? <><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.5 4.5"/></> : item.id === "top" ? <><path d="M12 19V5m-6 6 6-6 6 6"/></> : <><path d="M10.5 18a7.5 7.5 0 1 1 5.4-2.3L21 20.8"/><path d="m10 9 1.5-1v8m-2.2 0h4.4"/></>}</svg><span>{item.label}</span></button>)}</div>}
-    <button className="avatar-hit" type="button" aria-label="Nadeshiko：点击互动，长按并拖动选择快捷操作" aria-expanded={menuOpen} aria-haspopup="true" onPointerDown={pointerDown} onPointerMove={e => { if (pointerId.current !== e.pointerId || !menuOpen) return; const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-recommendation-index]"); if (target) setMenuIndex(Number(target.dataset.recommendationIndex)) }} onPointerUp={pointerUp} onPointerCancel={cancelPress} onLostPointerCapture={cancelPress} onClick={clickAvatar} onContextMenu={e => { e.preventDefault(); openMenu() }}>
+    {menuOpen && menuCenter && <CanonicalRadialMenu actions={recommendations.map(item => ({ ...item, run: () => run(recommendations.indexOf(item)) }))} center={menuCenter} activeIndex={menuIndex} onActiveIndexChange={setMenuIndex} onClose={closeMenu} menuLabel="推荐快捷操作" />}
+    <button ref={hit} className="avatar-hit" type="button" aria-label="Nadeshiko：点击互动，长按并拖动选择快捷操作" aria-expanded={menuOpen} aria-haspopup="menu" {...triggerHandlers} onPointerMove={e => { triggerHandlers.onPointerMove(e); if (menuOpen) { const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-recommendation-index]"); if (target) setMenuIndex(Number(target.dataset.recommendationIndex)) } }}>
       <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" />
     </button>
+    <a className="avatar-source-link" href="https://github.com/taocatawa/dynamic-bot-menu" target="_blank" rel="noreferrer">原项目</a>
     {dialogOpen && createPortal(<div className="ai-backdrop" onClick={e => { if (e.target === e.currentTarget) setDialogOpen(false) }}><section className="ai-dialog" role="dialog" aria-modal="true" aria-label="AI 搜索本页" onClick={e => { if (e.target === e.currentTarget) setDialogOpen(false) }} onKeyDown={e => { if (e.key === "Escape") setDialogOpen(false) }}><button className="ai-close" type="button" aria-label="关闭" onClick={() => setDialogOpen(false)}>×</button>{answer && <pre className="ai-answer" aria-live="polite">{answer}</pre>}{error && <p className="ai-error" role="alert">{error}</p>}<form onSubmit={submit}><label className="sr-only" htmlFor="avatar-ai-question">你的问题</label><input id="avatar-ai-question" value={question} onChange={e => setQuestion(e.target.value.slice(0, 400))} maxLength={400} required placeholder="搜索框"/><button className="ai-submit" type="submit" disabled={busy}>{busy ? "搜索中…" : "发送"}</button></form></section></div>, document.body)}
     <span className="sr-only" aria-live="polite">{menuOpen ? `快捷操作菜单已打开，共 ${recommendations.length} 项。方向键选择，回车执行，Esc 关闭。` : ""}</span>
   </div>, document.body)

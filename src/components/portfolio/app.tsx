@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import NumberFlow from "@number-flow/react"
 import { BotAvatar, type BotAvatarElement } from "@bot-avatar/react"
-import { flushSync } from "react-dom"
+import { createPortal, flushSync } from "react-dom"
 import { PageViewCounter } from "@/components/page-view-counter"
 import { ArrowLeft, Briefcase, Compass, FolderOpen, Menu, Sparkles } from "lucide-react"
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover"
@@ -94,6 +94,7 @@ import {
 } from "@/lib/portfolio"
 import { useTheme } from "@/components/theme"
 import FloatingNadeshiko from "@/FloatingNadeshiko"
+import { CanonicalRadialMenu } from "@/CanonicalRadialMenu"
 
 const KIND_LABEL = {
   product: "产品",
@@ -255,6 +256,7 @@ function FloatingTaoAvatar() {
   const [loaded, setLoaded] = useState(false)
   const [placement, setPlacement] = useState<{ left: number; top: number } | null>(null)
   const [quickActions, setQuickActions] = useState<{ label: string; target: string }[] | null>(null)
+  const [menuCenter, setMenuCenter] = useState<{ x: number; y: number } | null>(null)
   const [activeQuickActionIndex, setActiveQuickActionIndex] = useState(0)
   const [aiSearchOpen, setAiSearchOpen] = useState(false)
   const [aiQuestion, setAiQuestion] = useState("")
@@ -270,6 +272,21 @@ function FloatingTaoAvatar() {
   const recommendationInFlight = useRef(new Set<string>())
   const recommendationRetryAfter = useRef(new Map<string, number>())
   useEffect(() => setClientReady(true), [])
+  useEffect(() => {
+    const preventNativeBotMenu = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof Element) || !target.closest("[data-home-bot-touch-target]")) return
+      event.preventDefault()
+    }
+    document.addEventListener("contextmenu", preventNativeBotMenu, true)
+    document.addEventListener("selectstart", preventNativeBotMenu, true)
+    document.addEventListener("dragstart", preventNativeBotMenu, true)
+    return () => {
+      document.removeEventListener("contextmenu", preventNativeBotMenu, true)
+      document.removeEventListener("selectstart", preventNativeBotMenu, true)
+      document.removeEventListener("dragstart", preventNativeBotMenu, true)
+    }
+  }, [])
   useEffect(() => { if (!aiSearchOpen) return; const sync = () => { const vv = window.visualViewport; document.documentElement.style.setProperty("--avatar-search-vv-top", `${vv?.offsetTop ?? 0}px`); document.documentElement.style.setProperty("--avatar-search-vv-height", `${vv?.height && vv.height > 0 ? vv.height : document.documentElement.clientHeight || window.innerHeight}px`) }; sync(); window.visualViewport?.addEventListener("resize", sync); window.visualViewport?.addEventListener("scroll", sync); window.addEventListener("resize", sync); return () => { window.visualViewport?.removeEventListener("resize", sync); window.visualViewport?.removeEventListener("scroll", sync); window.removeEventListener("resize", sync) } }, [aiSearchOpen])
 
   const getQuickActionContext = () => {
@@ -334,11 +351,13 @@ function FloatingTaoAvatar() {
       recommendationInFlight.current.delete(signature)
     }
   }
-  const openQuickActions = () => {
+  const openQuickActions = (origin?: { x: number; y: number }) => {
     const { actions, signature } = getQuickActionContext()
     const order = recommendationCache.current.get(signature)
     const byTarget = new Map(actions.map((action) => [action.target, action]))
     const orderedActions = order ? order.flatMap((id) => byTarget.has(id) ? [byTarget.get(id)!] : []) : actions
+    const rect = container.current?.querySelector<HTMLElement>("[data-home-bot-touch-target]")?.getBoundingClientRect()
+    setMenuCenter(origin ?? (rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: window.innerWidth - 48, y: window.innerHeight - 48 }))
     activeQuickAction.current = 0
     setActiveQuickActionIndex(0)
     setQuickActions(orderedActions.slice(0, 6))
@@ -357,6 +376,8 @@ function FloatingTaoAvatar() {
   }, [clientReady])
   const runQuickAction = (target: string) => {
     setQuickActions(null)
+    openedByHold.current = false
+    suppressAvatarClick.current = false
     if (target === "__top") {
       window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
       return
@@ -602,7 +623,7 @@ function FloatingTaoAvatar() {
     if (!quickActions) return
     const dismissOutside = (event: PointerEvent) => {
       const target = event.target
-      if (target instanceof Node && container.current?.contains(target)) return
+      if (target instanceof Node && (container.current?.contains(target) || (target instanceof Element && target.closest(".avatar-radial-menu")))) return
       setQuickActions(null)
       openedByHold.current = false
       suppressAvatarClick.current = false
@@ -612,7 +633,7 @@ function FloatingTaoAvatar() {
   }, [quickActions])
 
   return (
-    <div ref={container} data-floating-avatar="" className="pointer-events-none fixed z-50 transition-[left,top,opacity] duration-100 motion-reduce:transition-none" style={{ left: placement?.left ?? "auto", top: placement?.top ?? "auto", right: placement ? "auto" : "0.75rem", bottom: placement ? "auto" : "calc(env(safe-area-inset-bottom) + 1rem)", visibility: placement ? "visible" : "hidden", opacity: "var(--avatar-obstruction-opacity, 1)" }} onPointerMove={(event) => {
+    <div ref={container} data-floating-avatar="" className="pointer-events-none fixed z-50 transition-[left,top,opacity] duration-100 motion-reduce:transition-none" style={{ left: placement?.left ?? "auto", top: placement?.top ?? "auto", right: placement ? "auto" : "0.75rem", bottom: placement ? "auto" : "calc(env(safe-area-inset-bottom) + 1rem)", visibility: placement ? "visible" : "hidden", opacity: quickActions ? 1 : "var(--avatar-obstruction-opacity, 1)", zIndex: quickActions ? 110 : 50 }} onPointerMove={(event) => {
       if (holdOrigin.current && holdTimer.current !== null && Math.hypot(event.clientX - holdOrigin.current.x, event.clientY - holdOrigin.current.y) > 12) cancelHold()
       if (quickActions) {
         const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-avatar-quick-index]")
@@ -640,30 +661,42 @@ function FloatingTaoAvatar() {
       }
     }} onPointerCancel={() => { cancelHold(); openedByHold.current = false; suppressAvatarClick.current = false; setQuickActions(null) }} onKeyDown={(event) => {
       if (event.key === "Escape") { setQuickActions(null); cancelHold(); openedByHold.current = false }
-      if (quickActions && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      if (quickActions && ["ArrowDown", "ArrowRight", "Home", "End"].includes(event.key)) {
         event.preventDefault()
-        activeQuickAction.current = (activeQuickAction.current + (event.key === "ArrowDown" ? 1 : quickActions.length - 1)) % quickActions.length
+        activeQuickAction.current = event.key === "Home" ? 0 : event.key === "End" ? quickActions.length - 1 : (activeQuickAction.current + 1) % quickActions.length
         setActiveQuickActionIndex(activeQuickAction.current)
-        container.current?.querySelectorAll<HTMLElement>("[data-avatar-quick-index]")[activeQuickAction.current]?.focus()
+        document.querySelectorAll<HTMLElement>("[data-avatar-quick-index]")[activeQuickAction.current]?.focus()
+      }
+      if (quickActions && ["ArrowUp", "ArrowLeft"].includes(event.key)) {
+        event.preventDefault()
+        activeQuickAction.current = (activeQuickAction.current + quickActions.length - 1) % quickActions.length
+        setActiveQuickActionIndex(activeQuickAction.current)
+        document.querySelectorAll<HTMLElement>("[data-avatar-quick-index]")[activeQuickAction.current]?.focus()
       }
     }}>
-      <button type="button" className="pointer-events-auto relative block size-24 touch-none select-none cursor-pointer overflow-hidden rounded-3xl border border-black/10 bg-white/85 p-1.5 shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/15 dark:bg-neutral-900/85 sm:size-28" style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }} aria-label="和动态头像互动；长按打开快捷菜单" aria-haspopup="menu" aria-expanded={!!quickActions} title="点我互动" onPointerDown={(event) => {
+      <button data-home-bot-touch-target type="button" className="pointer-events-auto relative block size-24 touch-none select-none cursor-pointer overflow-hidden rounded-3xl border border-black/10 bg-white/85 p-1.5 shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/15 dark:bg-neutral-900/85 sm:size-28" style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }} aria-label="和动态头像互动；长按打开扇形快捷菜单" aria-haspopup="menu" aria-expanded={!!quickActions} title="点我互动" onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
         holdOrigin.current = { x: event.clientX, y: event.clientY }
-        holdTimer.current = window.setTimeout(() => { openedByHold.current = true; suppressAvatarClick.current = true; openQuickActions() }, 520)
+        holdTimer.current = window.setTimeout(() => { openedByHold.current = true; suppressAvatarClick.current = true; openQuickActions(holdOrigin.current ?? undefined) }, 520)
       }} onClick={(event) => {
         if (suppressAvatarClick.current || openedByHold.current) { event.preventDefault(); suppressAvatarClick.current = false; openedByHold.current = false; return }
-        if (quickActions) { setQuickActions(null); return }
+        if (quickActions) { setQuickActions(null); openedByHold.current = false; suppressAvatarClick.current = false; return }
         resetIdle.current(); const choices = ["happy", "nod", "shake", "blink2", "angry"].filter((action) => action !== avatarAction.current); const action = choices[Math.floor(Math.random() * choices.length)] ?? "happy"; avatarAction.current = action; avatar.current?.play(action)
-      }} onContextMenu={(event) => { event.preventDefault(); openedByHold.current = true; openQuickActions() }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); openedByHold.current = false; openQuickActions() } }}>
+      }} onContextMenu={(event) => { event.preventDefault(); if (quickActions) return; const origin = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : holdOrigin.current ?? undefined; openQuickActions(origin) }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); openedByHold.current = false; openQuickActions() } }}>
         <img className={`absolute inset-1.5 size-[calc(100%-0.75rem)] object-contain ${loaded ? "invisible" : ""}`} src="/avatar/nadeshiko-flat.webp" alt="" width={112} height={112} draggable={false} />
         {clientReady && <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" onLoad={() => setLoaded(true)} style={{ display: "block", width: "100%", height: "100%" }} />}
       </button>
       {!quickActions && <span aria-hidden className="pointer-events-none absolute -top-1 right-0 size-2 animate-pulse rounded-full bg-[#0071e3]/70 motion-reduce:animate-none" />}
-      {quickActions && <div role="menu" aria-label="页面快捷操作" className="avatar-quick-menu-enter pointer-events-auto absolute bottom-[calc(100%+0.5rem)] right-0 flex max-h-[55vh] min-w-48 flex-col gap-1 overflow-auto rounded-2xl border border-white/65 bg-white/75 p-2 shadow-[0_16px_48px_rgb(35_28_20/0.2),inset_0_1px_0_rgb(255_255_255/0.8)] backdrop-blur-2xl dark:border-white/20 dark:bg-neutral-900/75 dark:shadow-[0_18px_52px_rgb(0_0_0/0.48),inset_0_1px_0_rgb(255_255_255/0.12)]" onPointerDown={(event) => event.stopPropagation()}>
-        {quickActions.map((action, index) => <button key={`${action.target}-${index}`} style={{ animationDelay: `${Math.min(index * 42, 210)}ms` }} type="button" role="menuitem" aria-current={activeQuickActionIndex === index ? "true" : undefined} data-active={activeQuickActionIndex === index ? "true" : undefined} data-avatar-quick-index={index} className={`avatar-quick-option-enter rounded-xl px-3 py-2 text-left text-sm text-ink transition-[background-color,transform,box-shadow] duration-200 ease-out hover:translate-x-0.5 hover:bg-black/5 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0071e3] dark:text-ink-dark dark:hover:bg-white/10 ${activeQuickActionIndex === index ? "translate-x-0.5 scale-[1.015] bg-black/10 shadow-sm dark:bg-white/15" : ""}`} onPointerEnter={() => { activeQuickAction.current = index; setActiveQuickActionIndex(index) }} onClick={() => runQuickAction(action.target)}>{action.label}</button>)}
-      </div>}
+      {quickActions && menuCenter && <CanonicalRadialMenu
+        actions={quickActions.map((action) => ({ id: action.target, label: action.label, run: () => runQuickAction(action.target) }))}
+        center={menuCenter}
+        activeIndex={activeQuickActionIndex}
+        onActiveIndexChange={(index) => { activeQuickAction.current = index; setActiveQuickActionIndex(index) }}
+        onClose={() => { setQuickActions(null); openedByHold.current = false; suppressAvatarClick.current = false }}
+        menuLabel="页面快捷操作"
+        itemIndexAttribute="data-avatar-quick-index"
+      />}
       <GlassDialog open={aiSearchOpen} onOpenChange={setAiSearchOpen}>
         <GlassDialogContent className="avatar-ai-search-content w-[min(28rem,calc(100vw-2rem))]">
           <GlassDialogTitle className="avatar-ai-search-title">利用DeepSeek搜索</GlassDialogTitle>
@@ -1285,7 +1318,7 @@ export function Portfolio() {
               </GlassMenuContent>
             </GlassMenu>
             {glassReady ? (
-              <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} className="w-full! min-w-0 max-w-96! flex-1" />
+              <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} layersAfter={600} tempo="quick" className="w-full! min-w-0 max-w-96! flex-1" />
             ) : (
               <span className="min-w-0 max-w-96 flex-1" />
             )}
