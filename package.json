@@ -21,8 +21,8 @@
     "format": "prettier --write ."
   },
   "dependencies": {
-    "@bot-avatar/core": "^0.1.1",
-    "@bot-avatar/react": "^0.1.1",
+    "@bot-avatar/core": "^0.2.0",
+    "@bot-avatar/react": "^0.2.0",
     "@electric-sql/pglite": "^0.5.4",
     "@glass-hq/liquid-glass": "^0.1.3",
     "@hookform/resolvers": "^5.7.0",
@@ -54,8 +54,8 @@
     "@tanstack/react-start": "^1.168.60",
     "@tanstack/react-table": "^8.21.0",
     "@tanstack/router-plugin": "^1.168.0",
-    "@ui-sdk/core": "^0.1.0-beta.13",
-    "@ui-sdk/react": "^0.1.0-beta.13",
+    "@ui-sdk/core": "^0.1.0-beta.26",
+    "@ui-sdk/react": "^0.1.0-beta.26",
     "@vitejs/plugin-react": "^5.2.0",
     "better-auth": "~1.6.30",
     "class-variance-authority": "^0.7.1",
