@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import NumberFlow from "@number-flow/react"
 import { BotAvatar, type BotAvatarElement } from "@bot-avatar/react"
 import { createPortal, flushSync } from "react-dom"
@@ -1150,6 +1150,168 @@ export function Portfolio() {
   const poolNext = useRef(0)
   const noteHold = useRef<HTMLDivElement>(null)
   const glassReady = useGlassSettled()
+  const searchHome = useRef<HTMLDivElement>(null)
+  const searchDock = useRef<HTMLDivElement>(null)
+  const searchFly = useRef<HTMLDivElement>(null)
+  const searchPinnedRef = useRef(false)
+  const searchMoving = useRef(false)
+  const [searchPinned, setSearchPinned] = useState(false)
+
+  useEffect(() => {
+    const home = searchHome.current
+    if (!home) return
+    let frame = 0
+    const settle = () => {
+      if (searchMoving.current) return
+      const header = document.querySelector(".site-chrome")
+      const fly = searchFly.current
+      if (!header || !fly) return
+      const line = header.getBoundingClientRect().bottom
+      const top = home.getBoundingClientRect().top
+      const next = searchPinnedRef.current ? top < line + 36 : top < line - 8
+      if (next === searchPinnedRef.current) return
+      searchPinnedRef.current = next
+      searchMoving.current = true
+      setSearchPinned(next)
+    }
+    const onScroll = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(settle)
+    }
+    settle()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    window.addEventListener("resize", onScroll)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("scroll", onScroll)
+      window.removeEventListener("resize", onScroll)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const fly = searchFly.current
+    const home = searchHome.current
+    const dock = searchDock.current
+    if (!fly || !home) return
+    if (!searchPinned && dock?.contains(fly)) {
+      const box = fly.getBoundingClientRect()
+      fly.classList.add("is-fixed")
+      fly.classList.remove("is-inline")
+      fly.style.transform = `translate3d(${box.left}px, ${box.top}px, 0)`
+      fly.style.width = `${box.width}px`
+      fly.style.height = `${box.height}px`
+      home.appendChild(fly)
+    }
+    if (!searchPinned && !fly.classList.contains("is-fixed")) return
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const ease = "cubic-bezier(0.32, 0.72, 0, 1)"
+    let dest = home.getBoundingClientRect()
+    if (dock && searchPinned) {
+      const spacer = dock.previousElementSibling?.getBoundingClientRect()
+      const width = Math.max(140, (spacer?.width ?? 160) - 8)
+      dock.style.transition = "none"
+      dock.style.width = `${width}px`
+      dock.style.marginLeft = "8px"
+      void dock.offsetWidth
+      dest = dock.getBoundingClientRect()
+      dock.classList.remove("is-open")
+      dock.style.width = "0px"
+      dock.style.marginLeft = "0px"
+      void dock.offsetWidth
+      dock.style.width = ""
+      dock.style.marginLeft = ""
+      dock.style.setProperty("--search-dock-width", `${dest.width}px`)
+      dock.style.transition = ""
+      void dock.offsetWidth
+      dock.classList.add("is-open")
+    } else if (dock) {
+      dock.style.transition = "none"
+      dock.classList.add("is-open")
+      void dock.offsetWidth
+      dock.style.transition = ""
+      dock.classList.remove("is-open")
+    }
+    const from = fly.getBoundingClientRect()
+    if (!searchPinned) {
+      fly.classList.add("is-fixed")
+      fly.classList.remove("is-docked", "is-inline")
+      const fromRect = { left: from.left, top: from.top, width: from.width, height: from.height }
+      if (reduce) {
+        fly.classList.remove("is-fixed")
+        fly.style.transform = ""
+        fly.style.width = ""
+        fly.style.height = ""
+        searchMoving.current = false
+        return
+      }
+      const started = performance.now()
+      let raf = 0
+      const step = (now: number) => {
+        const t = Math.min(1, (now - started) / 560)
+        const e = 1 - (1 - t) ** 3
+        const live = home.getBoundingClientRect()
+        fly.style.transform = `translate3d(${fromRect.left + (live.left - fromRect.left) * e}px, ${fromRect.top + (live.top - fromRect.top) * e}px, 0)`
+        fly.style.width = `${fromRect.width + (live.width - fromRect.width) * e}px`
+        fly.style.height = `${fromRect.height + (live.height - fromRect.height) * e}px`
+        if (t < 1) {
+          raf = requestAnimationFrame(step)
+          return
+        }
+        const end = home.getBoundingClientRect()
+        fly.style.transform = `translate3d(${end.left}px, ${end.top}px, 0)`
+        fly.style.width = `${end.width}px`
+        fly.style.height = `${end.height}px`
+        fly.classList.remove("is-fixed")
+        fly.style.transform = ""
+        fly.style.width = ""
+        fly.style.height = ""
+        requestAnimationFrame(() => {
+          searchMoving.current = false
+        })
+      }
+      raf = requestAnimationFrame(step)
+      return () => cancelAnimationFrame(raf)
+    }
+    fly.classList.add("is-fixed")
+    fly.classList.toggle("is-docked", searchPinned)
+    const finish = () => {
+      if (!searchPinnedRef.current) {
+        if (fly.parentElement !== home) home.appendChild(fly)
+        fly.classList.remove("is-fixed", "is-docked", "is-inline")
+        fly.style.transform = ""
+        fly.style.width = ""
+        fly.style.height = ""
+        searchMoving.current = false
+        return
+      }
+      const live = dock?.getBoundingClientRect()
+      if (dock && live && live.width > 1) {
+        dock.appendChild(fly)
+        fly.classList.remove("is-fixed")
+        fly.classList.add("is-inline", "is-docked")
+        fly.style.transform = ""
+        fly.style.width = ""
+        fly.style.height = ""
+      }
+      searchMoving.current = false
+    }
+    if (reduce || (Math.abs(from.left - dest.left) < 1 && Math.abs(from.top - dest.top) < 1 && Math.abs(from.width - dest.width) < 1)) {
+      finish()
+      return
+    }
+    const anim = fly.animate(
+      [
+        { transform: `translate3d(${from.left}px, ${from.top}px, 0)`, width: `${from.width}px`, height: `${from.height}px` },
+        { transform: `translate3d(${dest.left}px, ${dest.top}px, 0)`, width: `${dest.width}px`, height: `${dest.height}px` },
+      ],
+      { duration: 560, easing: ease, fill: "forwards" },
+    )
+    anim.onfinish = () => {
+      finish()
+      anim.cancel()
+    }
+    return () => anim.cancel()
+  }, [searchPinned])
 
   useEffect(() => {
     let live = true
@@ -1281,6 +1443,7 @@ export function Portfolio() {
               </GlassMenuPopup>
             </LgMenu>
             <GlassToolbarSpacer />
+            <div ref={searchDock} className={searchPinned ? "search-dock is-open" : "search-dock"} />
             <ThemeSwitch />
           </GlassToolbar>
         </header>
@@ -1318,13 +1481,15 @@ export function Portfolio() {
                 ))}
               </GlassButtonGroup>
             </div>
-            <div className="flex max-w-md items-center gap-2">
-              {glassReady ? (
-                <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} layersAfter={600} tempo="quick" className="w-full! min-w-0 flex-1" />
-              ) : (
-                <span className="h-12 min-w-0 flex-1" />
-              )}
-              <GlassLoad settled={glassReady} />
+            <div ref={searchHome} className="search-home">
+              <div ref={searchFly} className="search-fly">
+                {glassReady ? (
+                  <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} layersAfter={600} tempo="quick" className="w-full! min-w-0 flex-1" />
+                ) : (
+                  <span className="h-12 min-w-0 flex-1" />
+                )}
+                <GlassLoad settled={glassReady} />
+              </div>
             </div>
           </div>
 
