@@ -1155,7 +1155,14 @@ export function Portfolio() {
   const searchFly = useRef<HTMLDivElement>(null)
   const searchPinnedRef = useRef(false)
   const searchMoving = useRef(false)
+  const searchQueryRef = useRef("")
+  const searchFocusedRef = useRef(false)
   const [searchPinned, setSearchPinned] = useState(false)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [searchFocused, setSearchFocused] = useState(false)
+  const searchTyping = searchFocused || searchQuery.trim() !== ""
+  searchQueryRef.current = searchQuery
+  searchFocusedRef.current = searchFocused
 
   useEffect(() => {
     const home = searchHome.current
@@ -1208,7 +1215,9 @@ export function Portfolio() {
     let dest = home.getBoundingClientRect()
     if (dock && searchPinned) {
       const spacer = dock.previousElementSibling?.getBoundingClientRect()
-      const width = Math.max(140, (spacer?.width ?? 160) - 8)
+      const full = Math.max(140, (spacer?.width ?? 160) - 8)
+      const typing = searchFocusedRef.current || searchQueryRef.current.trim() !== ""
+      const width = typing ? full : 120
       dock.style.transition = "none"
       dock.style.width = `${width}px`
       dock.style.marginLeft = "8px"
@@ -1220,7 +1229,7 @@ export function Portfolio() {
       void dock.offsetWidth
       dock.style.width = ""
       dock.style.marginLeft = ""
-      dock.style.setProperty("--search-dock-width", `${dest.width}px`)
+      dock.style.setProperty("--search-dock-width", `${full}px`)
       dock.style.transition = ""
       void dock.offsetWidth
       dock.classList.add("is-open")
@@ -1443,7 +1452,8 @@ export function Portfolio() {
               </GlassMenuPopup>
             </LgMenu>
             <GlassToolbarSpacer />
-            <div ref={searchDock} className={searchPinned ? "search-dock is-open" : "search-dock"} />
+            <div ref={searchDock} className={`search-dock${searchPinned ? " is-open" : ""}${searchPinned && !searchTyping ? " is-short" : ""}`} />
+            {searchPinned ? <GlassToolbarSpacer className="theme-split" /> : null}
             <ThemeSwitch />
           </GlassToolbar>
         </header>
@@ -1482,9 +1492,16 @@ export function Portfolio() {
               </GlassButtonGroup>
             </div>
             <div ref={searchHome} className="search-home">
-              <div ref={searchFly} className="search-fly">
+              <div
+                ref={searchFly}
+                className="search-fly"
+                onFocus={() => setSearchFocused(true)}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setSearchFocused(false)
+                }}
+              >
                 {glassReady ? (
-                  <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} layersAfter={600} tempo="quick" className="w-full! min-w-0 flex-1" />
+                  <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} onQueryChange={setSearchQuery} layersAfter={searchPinned ? 1_000_000_000 : 600} restLayers={!searchPinned} tempo="quick" className="w-full! min-w-0 flex-1" />
                 ) : (
                   <span className="h-12 min-w-0 flex-1" />
                 )}

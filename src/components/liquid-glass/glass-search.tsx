@@ -85,6 +85,8 @@ export type GlassSearchProps = {
   onLayerChange?: (layer: string | null) => void
   /** How long the empty field waits, under focus or the pointer, before its layers bud off, in ms. Default 2000. */
   layersAfter?: number
+  /** Keep the layer droplets out while the field is empty, without waiting for focus. */
+  restLayers?: boolean
   /** Play the field's arrival when it mounts: it comes in a little large, out of a blur. For a field that is summoned. Default `false`. */
   arrive?: boolean
   /** Shown when nothing matches. */
@@ -242,6 +244,7 @@ export function GlassSearch({
   defaultLayer = null,
   onLayerChange,
   layersAfter = 2000,
+  restLayers = false,
   arrive = false,
   empty = 'No results',
   limit = 50,
@@ -369,7 +372,7 @@ export function GlassSearch({
   // As many droplets as leave the field room to type in; fewer than two are none (the chips still name every layer).
   const fit = Math.min(DROPLETS, Math.floor((width - BODY_MIN) / (HEIGHT + GAP)))
   const droplets = layers.length > 1 && fit > 1 ? layers.slice(0, fit) : []
-  const waitable = (focused || hovered) && !active && droplets.length > 0
+  const waitable = !restLayers && (focused || hovered) && !active && droplets.length > 0
   useEffect(() => {
     if (!waitable) {
       setRested(false)
@@ -378,7 +381,7 @@ export function GlassSearch({
     const id = setTimeout(() => setRested(true), Math.max(0, layersAfter))
     return () => clearTimeout(id)
   }, [waitable, layersAfter])
-  const apart = waitable && rested
+  const apart = (restLayers && !active && droplets.length > 0) || (waitable && rested)
   const room = droplets.length * (HEIGHT + GAP)
   // How far an icon is into focus (0–1 once clamped), from how far out its droplet is.
   const focus = `(var(--glass-drop-out, 1) - ${SEARCH.iconFrom}) / ${Math.max(0.01, SEARCH.iconTo - SEARCH.iconFrom)}`

@@ -150,6 +150,11 @@
   width: auto;
   min-width: 0;
 }
+.site-toolbar [data-lg-spacer].theme-split {
+  flex: none;
+  width: 10px;
+  min-width: 10px;
+}
 .search-dock {
   flex: 0 0 auto;
   width: 0;
@@ -166,10 +171,12 @@
   width: var(--search-dock-width, 12rem);
   margin-left: 8px;
 }
+.search-dock.is-open.is-short {
+  width: 7.5rem;
+}
 .search-home {
   position: relative;
-  width: 100%;
-  max-width: 28rem;
+  width: min(100%, 22.5rem);
   min-height: 3rem;
 }
 .search-fly {
@@ -226,16 +233,21 @@
 .search-fly.is-docked [data-glass-host] canvas {
   opacity: 0;
 }
+.search-fly.is-docked [data-glass-drop] {
+  visibility: hidden;
+  pointer-events: none;
+}
 .site-tabs {
   --lg-tab-bar-height: 60px;
   --lg-tab-icon-size: 22px;
   position: fixed;
   z-index: 40;
-  left: max(0.75rem, env(safe-area-inset-left));
-  right: auto;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   bottom: calc(env(safe-area-inset-bottom) + 0.7rem);
   width: max-content;
-  max-width: calc(100vw - 7.25rem);
+  max-width: calc(100vw - 1.5rem);
 }
 .site-tabs [data-lg-tabs] {
   align-items: center;
