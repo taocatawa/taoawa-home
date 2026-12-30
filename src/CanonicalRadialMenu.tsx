@@ -14,6 +14,7 @@ export type CanonicalRadialMenuProps = {
   activeIndex?: number
   onActiveIndexChange?: (index: number) => void
   onClose: () => void
+  leaving?: boolean
   menuLabel?: string
   /** Optional selector attribute for integrations that already track active item by index. */
   itemIndexAttribute?: "data-avatar-quick-index" | "data-recommendation-index"
@@ -54,7 +55,7 @@ function DefaultIcon({ id }: { id: string }) {
   return <svg {...common}><circle cx="12" cy="12" r="8.4" /><path d="m14.6 9.4-2 5.2-5.2 2 2-5.2 5.2-2Z" /></svg>
 }
 
-export function CanonicalRadialMenu({ actions, center, activeIndex = 0, onActiveIndexChange, onClose, menuLabel = "页面快捷操作", itemIndexAttribute = "data-recommendation-index" }: CanonicalRadialMenuProps) {
+export function CanonicalRadialMenu({ actions, center, activeIndex = 0, onActiveIndexChange, onClose, leaving = false, menuLabel = "页面快捷操作", itemIndexAttribute = "data-recommendation-index" }: CanonicalRadialMenuProps) {
   const [below, setBelow] = useState(false)
   useLayoutEffect(() => {
     const vv = window.visualViewport
@@ -66,15 +67,15 @@ export function CanonicalRadialMenu({ actions, center, activeIndex = 0, onActive
   }, [center.x, center.y, actions.length])
   if (typeof document === "undefined") return null
   return createPortal(<>
-    <div className="avatar-radial-backdrop" aria-hidden="true" onPointerDown={event => { event.preventDefault(); onClose() }} />
-    <div className="avatar-radial-anchor" aria-hidden="true" style={{ left: center.x, top: center.y, zIndex: 101 }} />
-    <div className={`avatar-radial-menu${below ? " menu-below" : ""}`} role="menu" aria-label={menuLabel}>
+    <div className={`avatar-radial-backdrop${leaving ? " is-leaving" : ""}`} aria-hidden="true" />
+    <div className={`avatar-radial-anchor${leaving ? " is-leaving" : ""}`} aria-hidden="true" style={{ left: center.x, top: center.y, zIndex: 101 }} />
+    <div className={`avatar-radial-menu${below ? " menu-below" : ""}${leaving ? " is-leaving" : ""}`} role="menu" aria-label={menuLabel}>
       {actions.map((action, index) => {
         const point = radialMenuPosition(center, index, actions.length)
         const selected = activeIndex === index
         const ai = action.id === "ai-search" || action.id === "__ai-search"
-        return <button key={`${action.id}-${index}`} type="button" role="menuitem" className={`avatar-radial-item${ai ? ` ai-search-entry${point.x < 140 ? " ai-label-right" : ""}` : ""}${selected ? " active" : ""}`} data-recommendation-index={index} data-avatar-quick-index={index} {...{ [itemIndexAttribute]: index }} aria-label={action.label} aria-current={selected ? "true" : undefined} data-active={selected ? "true" : undefined} style={{ left: point.x, top: point.y, animationDelay: `${Math.min(index * 30, 150)}ms` }} onPointerEnter={() => onActiveIndexChange?.(index)} onContextMenu={event => event.preventDefault()} onDragStart={event => event.preventDefault()} onClick={event => { event.stopPropagation(); action.run() }}>
-          {action.icon ?? <DefaultIcon id={action.id} />}<span className="avatar-radial-tip" aria-hidden="true">{action.label}</span>
+        return <button key={`${action.id}-${index}`} type="button" role="menuitem" className={`avatar-radial-item${ai ? ` ai-search-entry${point.x < 140 ? " ai-label-right" : ""}` : ""}${selected ? " active" : ""}`} data-recommendation-index={index} data-avatar-quick-index={index} {...{ [itemIndexAttribute]: index }} aria-label={action.label} aria-current={selected ? "true" : undefined} data-active={selected ? "true" : undefined} style={{ left: point.x, top: point.y, ["--from-x" as string]: `${center.x - point.x}px`, ["--from-y" as string]: `${center.y - point.y}px`, ["--pop-delay" as string]: leaving ? "0ms" : `${Math.min(index * 22, 88)}ms` }} onPointerEnter={() => onActiveIndexChange?.(index)} onContextMenu={event => event.preventDefault()} onDragStart={event => event.preventDefault()} onClick={event => { event.stopPropagation(); action.run() }}>
+          <span className="avatar-radial-bubble">{action.icon ?? <DefaultIcon id={action.id} />}</span><span className="avatar-radial-tip" aria-hidden="true">{action.label}</span>
         </button>
       })}
     </div>

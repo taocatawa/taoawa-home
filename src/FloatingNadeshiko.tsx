@@ -32,6 +32,7 @@ export default function FloatingNadeshiko() {
   const [overControl, setOverControl] = useState(false)
   const [reduced, setReduced] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [menuLeaving, setMenuLeaving] = useState(false)
   const [menuCenter, setMenuCenter] = useState<{ x: number; y: number } | null>(null)
   const [menuBelow, setMenuBelow] = useState(false)
   const [menuIndex, setMenuIndex] = useState(0)
@@ -47,6 +48,9 @@ export default function FloatingNadeshiko() {
   const positionLocked = useRef(false)
   const touchGestureActive = useRef(false)
   const visualPositionFrozen = useRef(false)
+  const leaveTimer = useRef<number | undefined>(undefined)
+  const menuVisible = useRef(false)
+  menuVisible.current = menuOpen || menuLeaving
 
   const commitPosition = useCallback((next: Point) => {
     if (visualPositionFrozen.current || positionLocked.current || touchGestureActive.current || scrollGate.current.isFrozen(performance.now())) return false
@@ -141,9 +145,18 @@ export default function FloatingNadeshiko() {
     return picks.slice(0, 5)
   }, [reduced])
 
-  const openMenu = useCallback((point?: { x: number; y: number }) => { const items = buildActions(); if (!items.length) return; freezeVisualPosition(); positionLocked.current = true; recommendationGeneration.current++; const rect = host.current?.getBoundingClientRect(); setMenuCenter(point ?? (rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 })); setRecommendations(items); setMenuIndex(0); setMenuOpen(true) }, [buildActions, freezeVisualPosition])
-  const closeMenu = useCallback(() => { positionLocked.current = false; setMenuOpen(false); releaseVisualPosition() }, [releaseVisualPosition])
-  const run = useCallback((index: number) => { const item = recommendations[index]; closeMenu(); item?.run() }, [closeMenu, recommendations])
+  const openMenu = useCallback((point?: { x: number; y: number }) => { const items = buildActions(); if (!items.length) return; window.clearTimeout(leaveTimer.current); setMenuLeaving(false); freezeVisualPosition(); positionLocked.current = true; recommendationGeneration.current++; const rect = host.current?.getBoundingClientRect(); setMenuCenter(point ?? (rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 })); setRecommendations(items); setMenuIndex(-1); setMenuOpen(true) }, [buildActions, freezeVisualPosition])
+  const closeMenu = useCallback(() => {
+    positionLocked.current = false
+    setMenuOpen(false)
+    releaseVisualPosition()
+    window.clearTimeout(leaveTimer.current)
+    if (!menuVisible.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setMenuLeaving(false); return }
+    setMenuLeaving(true)
+    leaveTimer.current = window.setTimeout(() => setMenuLeaving(false), 250)
+  }, [releaseVisualPosition])
+  const runLock = useRef(0)
+  const run = useCallback((index: number) => { const now = performance.now(); if (now - runLock.current < 500) return; runLock.current = now; const item = recommendations[index]; closeMenu(); item?.run() }, [closeMenu, recommendations])
   const triggerHandlers = useCanonicalRadialMenu({ isOpen: menuOpen, openAt: openMenu, close: closeMenu, run, activeIndex: menuIndex, itemCount: recommendations.length, onActiveIndexChange: setMenuIndex, triggerRef: hit, onPrimaryClick: () => { if (!reduced) avatar.current?.play(actions[Math.floor(Math.random() * actions.length)]) }, freeze: freezeVisualPosition, unfreeze: releaseVisualPosition, scope: "[data-floating-nadeshiko] .avatar-hit, .avatar-radial-menu" })
 
   useLayoutEffect(() => {
@@ -294,12 +307,11 @@ export default function FloatingNadeshiko() {
   const width = viewport.width <= 520 ? 86 : 118, height = viewport.width <= 520 ? 124 : 162
   const pos = { left: 0, top: 0, transform: `translate3d(${position.left}px, ${position.top}px, 0)` }
   if (!mounted) return null
-  return createPortal(<div ref={host} data-floating-avatar data-floating-nadeshiko className={`floating-nadeshiko${covered ? " covered" : ""}${overControl ? " over-control" : ""}${menuOpen ? " menu-open" : ""}${menuBelow ? " menu-below" : ""}${corner.endsWith("l") ? " menu-left" : ""}`} style={{ ...pos, width, height }} aria-label="Nadeshiko floating avatar">
-    {menuOpen && menuCenter && <CanonicalRadialMenu actions={recommendations.map(item => ({ ...item, run: () => run(recommendations.indexOf(item)) }))} center={menuCenter} activeIndex={menuIndex} onActiveIndexChange={setMenuIndex} onClose={closeMenu} menuLabel="推荐快捷操作" />}
-    <button ref={hit} className="avatar-hit" type="button" aria-label="Nadeshiko：点击互动，长按并拖动选择快捷操作" aria-expanded={menuOpen} aria-haspopup="menu" {...triggerHandlers} onPointerMove={e => { triggerHandlers.onPointerMove(e); if (menuOpen) { const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-recommendation-index]"); if (target) setMenuIndex(Number(target.dataset.recommendationIndex)) } }}>
+  return createPortal(<div ref={host} data-floating-avatar data-floating-nadeshiko className={`floating-nadeshiko${covered ? " covered" : ""}${overControl ? " over-control" : ""}${menuOpen || menuLeaving ? " menu-open" : ""}${menuBelow ? " menu-below" : ""}${corner.endsWith("l") ? " menu-left" : ""}`} style={{ ...pos, width, height }} aria-label="Nadeshiko floating avatar">
+    {(menuOpen || menuLeaving) && menuCenter && <CanonicalRadialMenu actions={recommendations.map(item => ({ ...item, run: () => run(recommendations.indexOf(item)) }))} center={menuCenter} activeIndex={menuIndex} onActiveIndexChange={setMenuIndex} onClose={closeMenu} leaving={menuLeaving && !menuOpen} menuLabel="推荐快捷操作" />}
+    <button ref={hit} className="avatar-hit" type="button" aria-label="Nadeshiko：点击互动，按住拖动选择快捷操作，松开且未选中则关闭" aria-expanded={menuOpen} aria-haspopup="menu" {...triggerHandlers}>
       <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" />
     </button>
-    <a className="avatar-source-link" href="https://github.com/taocatawa/dynamic-bot-menu" target="_blank" rel="noreferrer">原项目</a>
     {dialogOpen && createPortal(<div className="ai-backdrop" onClick={e => { if (e.target === e.currentTarget) setDialogOpen(false) }}><section className="ai-dialog" role="dialog" aria-modal="true" aria-label="AI 搜索本页" onClick={e => { if (e.target === e.currentTarget) setDialogOpen(false) }} onKeyDown={e => { if (e.key === "Escape") setDialogOpen(false) }}><button className="ai-close" type="button" aria-label="关闭" onClick={() => setDialogOpen(false)}>×</button>{answer && <pre className="ai-answer" aria-live="polite">{answer}</pre>}{error && <p className="ai-error" role="alert">{error}</p>}<form onSubmit={submit}><label className="sr-only" htmlFor="avatar-ai-question">你的问题</label><input id="avatar-ai-question" value={question} onChange={e => setQuestion(e.target.value.slice(0, 400))} maxLength={400} required placeholder="搜索框"/><button className="ai-submit" type="submit" disabled={busy}>{busy ? "搜索中…" : "发送"}</button></form></section></div>, document.body)}
     <span className="sr-only" aria-live="polite">{menuOpen ? `快捷操作菜单已打开，共 ${recommendations.length} 项。方向键选择，回车执行，Esc 关闭。` : ""}</span>
   </div>, document.body)

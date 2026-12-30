@@ -3,7 +3,27 @@ import NumberFlow from "@number-flow/react"
 import { BotAvatar, type BotAvatarElement } from "@bot-avatar/react"
 import { createPortal, flushSync } from "react-dom"
 import { PageViewCounter } from "@/components/page-view-counter"
-import { ArrowLeft, Briefcase, Compass, FolderOpen, Menu, Sparkles } from "lucide-react"
+import { ArrowLeft, BookOpen, Briefcase, Compass, FolderOpen, Heart, Mail, Menu, Moon, Sparkles, Sun, UserRound } from "lucide-react"
+import {
+  GlassMenuItem as LgMenuItem,
+  GlassMenuPopup,
+  GlassMenuSeparator,
+  GlassMenuSubmenu,
+  GlassMenuSubmenuPopup,
+  GlassMenuSubmenuTrigger,
+  GlassMenu as LgMenu,
+  GlassMenuTrigger as LgMenuTrigger,
+  GlassProvider,
+  GlassButton as LgButton,
+  GlassSegmented,
+  GlassSegmentedItem,
+  GlassSurface,
+  GlassTab,
+  GlassTabBar,
+  GlassToolbar,
+  GlassToolbarButton,
+  GlassToolbarSpacer,
+} from "@glass-hq/liquid-glass/react"
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover"
 import { GlassActionButton } from "@/components/liquid-glass/glass-action-button"
 import {
@@ -41,23 +61,7 @@ import {
   GlassDropdownMenuTrigger,
 } from "@/components/liquid-glass/glass-dropdown-menu"
 import { GlassInput } from "@/components/liquid-glass/glass-input"
-import { GlassLens } from "@/components/liquid-glass/glass-lens"
 import { GlassSearch, type GlassSearchItem, type GlassSearchLayer } from "@/components/liquid-glass/glass-search"
-import {
-  GlassMenu,
-  GlassMenuContent,
-  GlassMenuGroup,
-  GlassMenuItem,
-  GlassMenuLabel,
-  GlassMenuRadioGroup,
-  GlassMenuRadioItem,
-  GlassMenuSeparator,
-  GlassMenuShortcut,
-  GlassMenuSub,
-  GlassMenuSubContent,
-  GlassMenuSubTrigger,
-  GlassMenuTrigger,
-} from "@/components/liquid-glass/glass-menu"
 import {
   GlassPopover,
   GlassPopoverClose,
@@ -69,6 +73,7 @@ import {
 import { GlassPopupAnchor, GlassPopupSurface, GlassPopupText, useGlassPopup } from "@/components/liquid-glass/glass-popup"
 import { GlassSlideToConfirm } from "@/components/liquid-glass/glass-slide-to-confirm"
 import { GlassLayer, GlassReveal, GlassStyles, GlassSwap, BUTTON_OPTICS } from "@/components/liquid-glass/glass-layer"
+import { GlassCard } from "@/components/liquid-glass/glass-card"
 import { GlassTabs } from "@/components/liquid-glass/glass-tabs"
 import { toast } from "@/components/liquid-glass/glass-toast"
 import { GlassToaster } from "@/components/liquid-glass/glass-toast"
@@ -78,7 +83,6 @@ import { getGlassEngine, setGlassTempo, type GlassTempo } from "@/components/liq
 import { pullPage, sweepPage, warmSweep } from "@/components/liquid-glass/glass-sweep"
 import { Icon } from "@/components/liquid-glass/controls/Icon"
 import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider"
-import { Switch } from "@/components/liquid-glass/controls/Switch"
 import {
   experience,
   personal,
@@ -110,6 +114,15 @@ const KINDS = [
 ] as const
 
 type KindFilter = (typeof KINDS)[number]["value"]
+
+const SECTION_ICON: Record<SectionId, ReactNode> = {
+  intro: <UserRound size={16} />,
+  work: <Briefcase size={16} />,
+  projects: <FolderOpen size={16} />,
+  thoughts: <BookOpen size={16} />,
+  connect: <Mail size={16} />,
+  tip: <Heart size={16} />,
+}
 
 const layers: GlassSearchLayer[] = [
   { value: "sections", label: "章节", icon: <Compass />, items: sections.map((section) => ({ value: section.id, label: section.label })) },
@@ -235,7 +248,11 @@ function AnimatedNumber({ value }: { value: number }) {
 }
 
 function Panel({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={`glass-panel relative rounded-2xl ${className ?? ""}`}>{children}</div>
+  return (
+    <GlassCard tint={0.94} blur={2} className={`glass-panel relative ${className ?? ""}`}>
+      {children}
+    </GlassCard>
+  )
 }
 
 function Backdrop() {
@@ -791,7 +808,7 @@ function GlassLoad({ settled }: { settled: boolean }) {
       role="status"
       aria-live="polite"
       aria-label={settled ? "玻璃已就绪" : "加载组件"}
-      className={`relative flex h-12 shrink-0 items-center gap-2 overflow-hidden rounded-full border-2 border-accent bg-accent/15 pr-3.5 pl-2.5 text-sm font-semibold whitespace-nowrap text-accent shadow-[0_8px_24px_-12px_rgba(196,93,110,0.9)] transition-all duration-500 ${settled ? "pointer-events-none max-w-0 border-transparent px-0 opacity-0 shadow-none" : "max-w-40 opacity-100"}`}
+      className={`relative flex h-12 shrink-0 items-center gap-2 overflow-hidden rounded-full border border-accent/25 bg-white pr-3.5 pl-2.5 text-sm font-medium whitespace-nowrap text-accent transition-all duration-500 dark:bg-[#1c1c1e] ${settled ? "pointer-events-none max-w-0 border-transparent px-0 opacity-0" : "max-w-40 opacity-100"}`}
     >
       <span className="relative grid size-5 shrink-0 place-items-center">
         <span className="absolute inset-0 animate-ping rounded-full bg-accent/35" />
@@ -807,19 +824,19 @@ function GlassLoad({ settled }: { settled: boolean }) {
 
 function ThemeSwitch() {
   const { dark, setDark } = useTheme()
-  const hold = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
   const busy = useRef(false)
   const turn = useRef(0)
   const releaseTimer = useRef<number | null>(null)
 
   useEffect(() => {
-    const control = hold.current?.querySelector("button") ?? undefined
+    const control = button.current ?? undefined
     if (!control) return
     return warmSweep(control, "top")
   }, [])
 
   const onChange = (next: boolean) => {
-    const control = hold.current?.querySelector("button")
+    const control = button.current
     const request = ++turn.current
     if (!control || busy.current) {
       flushSync(() => setDark(next))
@@ -867,56 +884,25 @@ function ThemeSwitch() {
     }, 8000)
   }
   return (
-    <div
-      ref={hold}
-      className="flex h-12 shrink-0 items-center gap-2 rounded-full border border-black/10 bg-white/55 px-3 text-ink shadow-sm backdrop-blur-md max-[400px]:gap-0 max-[400px]:px-2 max-[400px]:[&_label]:sr-only dark:border-white/15 dark:bg-white/10 dark:text-ink-dark"
+    <GlassToolbarButton
+      ref={button}
+      className="theme-quiet"
+      aria-label={dark ? "切换到浅色" : "切换到深色"}
+      title={dark ? "现在是深色" : "现在是浅色"}
+      onClick={() => onChange(!dark)}
     >
-      <Switch
-        checked={dark}
-        onChange={onChange}
-        indicator={<Icon name={dark ? "moon" : "sun"} size={11} strokeWidth={2.4} />}
-        label={dark ? "深色" : "浅色"}
-        size="sm"
-      />
-    </div>
+      {dark ? <Moon size={16} strokeWidth={1.75} /> : <Sun size={16} strokeWidth={1.75} />}
+    </GlassToolbarButton>
   )
 }
 
 function KindLens({ value, onValueChange }: { value: KindFilter; onValueChange: (next: KindFilter) => void }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label="项目类型"
-      data-glass-host=""
-      className="bar-tabs relative isolate flex w-full items-center gap-1 rounded-full bg-black/[0.05] p-1 dark:bg-white/[0.08]"
-    >
-      <GlassLens value={value} />
-      {KINDS.map((kind) => {
-        const selected = kind.value === value
-        return (
-          <button
-            key={kind.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onValueChange(kind.value)}
-            className={`relative h-10 min-w-0 flex-1 cursor-pointer rounded-full px-2 text-sm font-medium ${
-              selected
-                ? "text-neutral-900 dark:text-white [[data-glass-traveling]_&]:text-neutral-500 dark:[[data-glass-traveling]_&]:text-neutral-400"
-                : "text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white"
-            }`}
-          >
-            {selected ? (
-              <span
-                data-glass-highlight=""
-                className="absolute inset-0 rounded-full bg-white [[data-glass-moving]_&]:opacity-0 dark:bg-neutral-700"
-              />
-            ) : null}
-            <span className="relative z-20">{kind.label}</span>
-          </button>
-        )
-      })}
-    </div>
+    <GlassSegmented glass kind="radio" value={value} onValueChange={onValueChange} aria-label="项目类型" className="kind-segments">
+      {KINDS.map((item) => (
+        <GlassSegmentedItem key={item.value} value={item.value}>{item.label}</GlassSegmentedItem>
+      ))}
+    </GlassSegmented>
   )
 }
 
@@ -1032,13 +1018,7 @@ function CareerScrubber() {
                 {job.company} · {job.year}
               </p>
               <p className="text-sm leading-relaxed text-muted dark:text-muted-dark">{job.description}</p>
-              <ul className="flex flex-wrap gap-2 pt-1">
-                {job.technologies.map((tech) => (
-                  <li key={tech} className="rounded-full bg-ink/8 px-2.5 py-1 text-xs dark:bg-ink-dark/10">
-                    {tech}
-                  </li>
-                ))}
-              </ul>
+              <p className="text-[13px] text-muted dark:text-muted-dark">{job.technologies.join(" · ")}</p>
             </article>
           ))}
         </div>
@@ -1051,15 +1031,10 @@ function FocusSkills() {
   return (
     <div className="focus-scroll-track">
       <Panel className="p-6 sm:p-8">
-        <div className="flex items-baseline gap-3">
-          <h2 className="font-serif text-3xl font-medium">焦点</h2>
-          <Mark>设计</Mark>
-        </div>
-        <ul className="mt-5 flex flex-wrap gap-2">
+        <h2 className="font-serif text-3xl font-medium">焦点</h2>
+        <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-muted dark:text-muted-dark">
           {skills.map((skill) => (
-            <li key={skill} className="rounded-full border border-line px-3 py-1 text-xs text-ink dark:border-line-dark dark:text-ink-dark">
-              {skill}
-            </li>
+            <li key={skill}>{skill}</li>
           ))}
         </ul>
       </Panel>
@@ -1144,7 +1119,6 @@ function GrokScrollAccordion() {
           </GlassAccordionItem>
         </GlassAccordionList>
       </GlassAccordion>
-      <p className="mt-2 text-xs text-muted dark:text-muted-dark">点按胶囊展开内容；页面滚动不会改变折叠状态。</p>
       <noscript>
         <style>{"[data-testid='grok-scroll-accordion'] .grok-accordion-client{display:none!important}"}</style>
         <div className="rounded-2xl border border-line p-5 text-sm text-ink dark:border-line-dark dark:text-ink-dark" aria-label="设计与平台简介">
@@ -1272,74 +1246,46 @@ export function Portfolio() {
     })
 
   return (
-    <>
+    <GlassProvider material="regular" appearance="auto" backdrop="#f7f7f5">
       <GlassStyles />
       <Backdrop />
-      <div className="relative mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-16 sm:px-6">
-        <header className="sticky top-0 z-30 -mx-4 border-b border-black/5 bg-bg/92 px-4 pt-3 pb-3 backdrop-blur-xl sm:-mx-6 sm:px-6 dark:border-white/10 dark:bg-bg-dark/88">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <GlassButton asChild size="lg" pull={false} className="size-10! shrink-0 p-0!" aria-label="返回导航" title="返回导航">
-              <a href="https://in.taoawa.me/" aria-label="返回导航"><ArrowLeft aria-hidden="true" size={18} /></a>
-            </GlassButton>
-            <GlassMenu>
-              <GlassMenuTrigger aria-label="菜单" title="菜单" className="w-11 px-0!"><Menu aria-hidden="true" /></GlassMenuTrigger>
-              <GlassMenuContent>
-                <GlassMenuGroup>
-                  <GlassMenuLabel>前往</GlassMenuLabel>
-                  {sections.map((section, index) => (
-                    <GlassMenuItem
-                      key={section.id}
-                      onSelect={() => {
-                        go(section.id)
-                      }}
-                    >
-                      {section.label}
-                      <GlassMenuShortcut>⌘{index + 1}</GlassMenuShortcut>
-                    </GlassMenuItem>
-                  ))}
-                </GlassMenuGroup>
+      <div className="relative mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-32 sm:px-6">
+        <header className="site-chrome">
+          <GlassToolbar aria-label="导航" radius="capsule" className="site-toolbar">
+            <GlassToolbarButton aria-label="返回导航" title="返回导航" render={<a href="https://in.taoawa.me/" />}>
+              <ArrowLeft size={18} />
+            </GlassToolbarButton>
+            <LgMenu>
+              <LgMenuTrigger render={<GlassToolbarButton aria-label="菜单" title="菜单" />}>
+                <Menu size={18} />
+              </LgMenuTrigger>
+              <GlassMenuPopup className="site-menu">
+                {sections.map((section) => (
+                  <LgMenuItem
+                    key={section.id}
+                    icon={SECTION_ICON[section.id]}
+                    checked={active === section.id}
+                    onSelect={() => go(section.id)}
+                  >
+                    {section.label}
+                  </LgMenuItem>
+                ))}
                 <GlassMenuSeparator />
-                <GlassMenuSub>
-                  <GlassMenuSubTrigger>动效</GlassMenuSubTrigger>
-                  <GlassMenuSubContent>
-                    <GlassMenuRadioGroup
-                      value={tempo}
-                      onValueChange={(value) => {
-                        const next = value === "quick" ? "quick" : "default"
-                        setTempo(next)
-                        setGlassTempo(next)
-                      }}
-                    >
-                      <GlassMenuRadioItem value="default">原本的节奏</GlassMenuRadioItem>
-                      <GlassMenuRadioItem value="quick">更快</GlassMenuRadioItem>
-                    </GlassMenuRadioGroup>
-                  </GlassMenuSubContent>
-                </GlassMenuSub>
-              </GlassMenuContent>
-            </GlassMenu>
-            {glassReady ? (
-              <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} layersAfter={600} tempo="quick" className="w-full! min-w-0 max-w-96! flex-1" />
-            ) : (
-              <span className="min-w-0 max-w-96 flex-1" />
-            )}
-            <GlassLoad settled={glassReady} />
-            <div className="ml-auto shrink-0"><ThemeSwitch /></div>
-          </div>
-          <div className="bar-tabs mt-3">
-            <GlassTabs
-              aria-label="章节"
-              size="lg"
-              className="w-full"
-              value={active}
-              onValueChange={(value) => {
-                go(value)
-              }}
-              options={sections.map((section) => ({ value: section.id, label: section.label }))}
-            />
-          </div>
+                <GlassMenuSubmenu>
+                  <GlassMenuSubmenuTrigger>动效</GlassMenuSubmenuTrigger>
+                  <GlassMenuSubmenuPopup>
+                    <LgMenuItem checked={tempo === "default"} onSelect={() => { setTempo("default"); setGlassTempo("default") }}>原本的节奏</LgMenuItem>
+                    <LgMenuItem checked={tempo === "quick"} onSelect={() => { setTempo("quick"); setGlassTempo("quick") }}>更快</LgMenuItem>
+                  </GlassMenuSubmenuPopup>
+                </GlassMenuSubmenu>
+              </GlassMenuPopup>
+            </LgMenu>
+            <GlassToolbarSpacer />
+            <ThemeSwitch />
+          </GlassToolbar>
         </header>
 
-        <section id="intro" className="anchor grid gap-8 py-10 md:grid-cols-5 md:gap-12 md:py-16">
+        <section id="intro" className="anchor grid gap-8 py-8 md:grid-cols-5 md:gap-12 md:py-16">
           <div className="space-y-6 md:col-span-3">
             <p className="text-xs font-medium tracking-widest text-muted uppercase dark:text-muted-dark">
               作品集 / {currentYear}
@@ -1372,6 +1318,14 @@ export function Portfolio() {
                 ))}
               </GlassButtonGroup>
             </div>
+            <div className="flex max-w-md items-center gap-2">
+              {glassReady ? (
+                <GlassSearch label="搜索作品集" placeholder="搜索" layers={layers} onAction={onSearch} layersAfter={600} tempo="quick" className="w-full! min-w-0 flex-1" />
+              ) : (
+                <span className="h-12 min-w-0 flex-1" />
+              )}
+              <GlassLoad settled={glassReady} />
+            </div>
           </div>
 
           <div className="md:col-span-2">
@@ -1398,29 +1352,6 @@ export function Portfolio() {
                     <GlassPopoverClose variant="solid">知道了</GlassPopoverClose>
                   </GlassPopoverContent>
                 </GlassPopover>
-                <GlassDialog alert>
-                  <GlassDialogTrigger tint={0.92} pull={false} icon={<Icon name="sparkle" size={15} />}>一句话</GlassDialogTrigger>
-                  <GlassDialogContent>
-                    <GlassDialogIcon>
-                      <Icon name="sparkle" size={22} />
-                    </GlassDialogIcon>
-                    <GlassDialogTitle>先写一句</GlassDialogTitle>
-                    <GlassDialogDescription>
-                      什么还不存在，它是给谁的。其余的可以以后再说。
-                    </GlassDialogDescription>
-                    <GlassDialogFooter>
-                      <GlassDialogClose>先不写</GlassDialogClose>
-                      <GlassDialogClose
-                        variant="solid"
-                        onClick={() => {
-                          go("connect")
-                        }}
-                      >
-                        写在这里
-                      </GlassDialogClose>
-                    </GlassDialogFooter>
-                  </GlassDialogContent>
-                </GlassDialog>
               </div>
             </Panel>
           </div>
@@ -1451,30 +1382,23 @@ export function Portfolio() {
             <ProjectSort value={sort} onValueChange={setSort} />
           </div>
           <KindLens value={kind} onValueChange={setKind} />
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
-            {visibleProjects.map((project) => (
-              <Panel key={project.title} className="flex flex-col gap-4 p-6">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 font-serif text-2xl leading-tight">
-                    {project.title}
-                    <Mark>{KIND_LABEL[project.kind]}</Mark>
-                  </h3>
-                  <span className="shrink-0 text-xs text-muted dark:text-muted-dark">{project.year}</span>
+          <div className="mt-6 grid gap-3 md:grid-cols-2">
+            {visibleProjects.map((project, index) => (
+              <GlassSurface key={project.title} radius={28} className="project-tile vibe-in" style={{ animationDelay: `${Math.min(index, 7) * 32}ms` }}>
+                <div className="project-tile-hit">
+                  <div className="project-tile-top">
+                    <h3>{project.title}</h3>
+                    <span>{project.year}</span>
+                  </div>
+                  <p>{project.summary}</p>
+                  <div className="project-tile-foot">
+                    <span>{KIND_LABEL[project.kind]}</span>
+                    <LgButton radius="capsule" aria-label={`打开${project.title}`} onClick={() => openProject(project)}>
+                      打开
+                    </LgButton>
+                  </div>
                 </div>
-                <p className="text-sm leading-relaxed text-muted dark:text-muted-dark">{project.summary}</p>
-                <ul className="flex flex-wrap gap-2">
-                  {project.stack.map((tech) => (
-                    <li key={tech} className="rounded-full bg-ink/8 px-2.5 py-1 text-xs dark:bg-ink-dark/10">
-                      {tech}
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-auto">
-                  <GlassButton tint={0.92} pull={false} icon={<Icon name="arrow-right" size={15} />} onClick={() => openProject(project)}>
-                    打开
-                  </GlassButton>
-                </div>
-              </Panel>
+              </GlassSurface>
             ))}
           </div>
           {visibleProjects.length === 0 ? (
@@ -1670,18 +1594,16 @@ export function Portfolio() {
               {`送出 ${hearts(tip)}`}
             </GlassActionButton>
             {lastTip !== null ? (
-              <Panel className="flex flex-wrap items-end justify-between gap-3 p-5">
-                <div>
-                  <p className="flex items-center gap-2 text-xs font-medium tracking-widest text-muted uppercase dark:text-muted-dark">
-                    回执
-                    <Mark>谢谢</Mark>
-                  </p>
-                  <p className="mt-1 font-serif text-3xl">已记下 {hearts(lastTip)}</p>
-                  <p className="mt-1 text-sm text-muted dark:text-muted-dark">
-                    已经算进所有访客的累计。现在一共 {hearts(pool ?? 0)}。
-                  </p>
-                </div>
-              </Panel>
+              <div className="border-t border-line pt-5 dark:border-line-dark">
+                <p className="flex items-center gap-2 text-xs font-medium tracking-widest text-muted uppercase dark:text-muted-dark">
+                  回执
+                  <Mark>谢谢</Mark>
+                </p>
+                <p className="mt-1 font-serif text-3xl">已记下 {hearts(lastTip)}</p>
+                <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+                  已经算进所有访客的累计。现在一共 {hearts(pool ?? 0)}。
+                </p>
+              </div>
             ) : null}
           </Panel>
         </section>
@@ -1716,13 +1638,13 @@ export function Portfolio() {
       >
         <GlassDialogContent initialFocus="content">
           {reading ? (
-            <>
+            <div key={reading.title} className="project-read flex min-h-0 flex-col gap-4">
               <GlassDialogIcon>
                 <Icon name="sparkle" size={22} />
               </GlassDialogIcon>
               <GlassDialogTitle>{reading.title}</GlassDialogTitle>
               <GlassDialogDescription>{reading.meta}</GlassDialogDescription>
-              <div className="max-h-[50dvh] min-h-0 space-y-3 overflow-y-auto px-1 text-sm leading-relaxed">
+              <div className="project-read-body max-h-[50dvh] min-h-0 space-y-3 overflow-y-auto px-1 text-sm leading-relaxed">
                 {reading.body.map((paragraph) => (
                   <p key={paragraph}>{paragraph}</p>
                 ))}
@@ -1730,12 +1652,20 @@ export function Portfolio() {
               <GlassDialogFooter>
                 <GlassDialogClose>关闭</GlassDialogClose>
               </GlassDialogFooter>
-            </>
+            </div>
           ) : null}
         </GlassDialogContent>
       </GlassDialog>
       <GlassToaster />
+      <GlassTabBar value={active} onValueChange={(value) => go(value)} aria-label="章节" radius="capsule" className="site-tabs">
+        <GlassTab value="intro" icon={<UserRound size={20} />} aria-label="简介" />
+        <GlassTab value="work" icon={<Briefcase size={20} />} aria-label="经历" />
+        <GlassTab value="projects" icon={<FolderOpen size={20} />} aria-label="项目" />
+        <GlassTab value="thoughts" icon={<BookOpen size={20} />} aria-label="笔记" />
+        <GlassTab value="connect" icon={<Mail size={20} />} aria-label="招呼" />
+        <GlassTab value="tip" icon={<Heart size={20} />} aria-label="赞赏" />
+      </GlassTabBar>
       <FloatingNadeshiko />
-    </>
+    </GlassProvider>
   )
 }
